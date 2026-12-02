@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="12"
+                android:startY="10"
+                android:endX="98"
+                android:endY="102"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF1E3A8A" />
+                <item android:offset="0.55" android:color="#FF0F172A" />
+                <item android:offset="1.0" android:color="#FF090D16" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Vầng sáng nhẹ tạo chiều sâu ở vùng an toàn giữa icon -->
+    <path
+        android:fillColor="#1A38BDF8"
+        android:pathData="M54,54m-26,0a26,26 0,1 1,52 0a26,26 0,1 1,-52 0" />
+</vector>

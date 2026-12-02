@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="navy_primary">#0F172A</color>
+    <color name="navy_dark">#0B1120</color>
+    <color name="navy_surface">#1E293B</color>
+    <color name="navy_accent">#2563EB</color>
+    <color name="navy_accent_light">#3B82F6</color>
+    <color name="navy_bg_light">#F8FAFC</color>
+    <color name="navy_container_light">#E2E8F0</color>
+    <color name="navy_border">#CBD5E1</color>
+
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#475569</color>
+    <color name="text_light">#94A3B8</color>
+    <color name="white">#FFFFFF</color>
+    <color name="black">#000000</color>
+
+    <color name="cache_badge_bg">#DCFCE7</color>
+    <color name="cache_badge_text">#15803D</color>
+
+    <color name="bookmark_active">#D97706</color>
+    <color name="bookmark_inactive">#94A3B8</color>
+
+    <color name="subject_math">#2563EB</color>
+    <color name="subject_science">#059669</color>
+    <color name="subject_programming">#7C3AED</color>
+    <color name="subject_history">#D97706</color>
+    <color name="subject_language">#DB2777</color>
+
+    <color name="warning_bg">#FFFBEB</color>
+    <color name="warning_stroke">#FCD34D</color>
+    <color name="warning_text">#B45309</color>
+
+    <color name="final_ans_bg">#EFF6FF</color>
+    <color name="final_ans_stroke">#BFDBFE</color>
+</resources>

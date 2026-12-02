@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "118846780882",
+    "project_id": "ai-study-mentor-673b7",
+    "storage_bucket": "ai-study-mentor-673b7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:118846780882:android:f42445f1dd6587121c440b",
+        "android_client_info": {
+          "package_name": "com.example.myapplication"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCjmK2eru8wN9tT8mMy2IDxK_GmRnFdU7M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
