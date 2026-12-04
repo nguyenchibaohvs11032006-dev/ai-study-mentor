@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.example.myapplication.R
+import com.example.myapplication.data.model.ExplanationStyle
 import com.example.myapplication.data.model.QuestionItem
 import com.example.myapplication.data.model.Subject
 import com.google.android.material.button.MaterialButton
@@ -20,7 +21,10 @@ import java.util.*
 
 class QuestionAdapter(
     private val onBookmarkClick: (QuestionItem) -> Unit,
-    private val onDeleteClick: (QuestionItem) -> Unit
+    private val onDeleteClick: (QuestionItem) -> Unit,
+    private val onFollowUpClick: (String) -> Unit = {},
+    private val onCopyClick: (QuestionItem) -> Unit = {},
+    private val onShareClick: (QuestionItem) -> Unit = {}
 ) : ListAdapter<QuestionItem, QuestionAdapter.QuestionViewHolder>(QuestionDiffCallback()) {
 
     private val expandedItemIds = mutableSetOf<Long>()
@@ -54,10 +58,13 @@ class QuestionAdapter(
         private val tvStepsList: TextView = itemView.findViewById(R.id.tvStepsList)
         private val tvLabelFormulas: TextView = itemView.findViewById(R.id.tvLabelFormulas)
         private val tvFormulasList: TextView = itemView.findViewById(R.id.tvFormulasList)
+        private val layoutMistakesContainer: LinearLayout = itemView.findViewById(R.id.layoutMistakesContainer)
         private val tvLabelMistakes: TextView = itemView.findViewById(R.id.tvLabelMistakes)
         private val tvCommonMistakes: TextView = itemView.findViewById(R.id.tvCommonMistakes)
         private val tvLabelFollowUps: TextView = itemView.findViewById(R.id.tvLabelFollowUps)
-        private val tvFollowUpQuestions: TextView = itemView.findViewById(R.id.tvFollowUpQuestions)
+        private val layoutFollowUpsContainer: LinearLayout = itemView.findViewById(R.id.layoutFollowUpsContainer)
+        private val btnCopySolution: MaterialButton = itemView.findViewById(R.id.btnCopySolution)
+        private val btnShareSolution: MaterialButton = itemView.findViewById(R.id.btnShareSolution)
 
         fun bind(item: QuestionItem) {
             val context = itemView.context
@@ -105,6 +112,15 @@ class QuestionAdapter(
                 onDeleteClick(item)
             }
 
+            // Copy & Share buttons
+            btnCopySolution.setOnClickListener {
+                onCopyClick(item)
+            }
+
+            btnShareSolution.setOnClickListener {
+                onShareClick(item)
+            }
+
             // Expansion logic
             val isExpanded = expandedItemIds.contains(item.id)
             layoutExpandedDetails.visibility = if (isExpanded) View.VISIBLE else View.GONE
@@ -128,7 +144,42 @@ class QuestionAdapter(
             tvLabelSteps.text = if (isEn) "📌 Detailed Solution Steps:" else "📌 Các bước giải chi tiết:"
             tvLabelFormulas.text = if (isEn) "📐 Key Formulas & Concepts:" else "📐 Công thức & Khái niệm chính:"
             tvLabelMistakes.text = if (isEn) "⚠️ Common Mistakes to Avoid:" else "⚠️ Lỗi sai thường gặp cần tránh:"
-            tvLabelFollowUps.text = if (isEn) "🎯 Suggested Practice Questions:" else "🎯 Câu hỏi gợi ý luyện tập thêm:"
+            tvLabelFollowUps.text = if (isEn) "🎯 Suggested Practice Questions (Tap to try):" else "🎯 Câu hỏi gợi ý luyện tập thêm (Nhấn vào để đặt câu hỏi):"
+
+            // Check explanation style:
+            // CONCISE ("Ngắn gọn"): Show Final Answer + Follow-ups, hide Steps, Formulas, Mistakes
+            // STEP_BY_STEP ("Từng bước"): Show Final Answer + Steps + Key Formulas + Follow-ups, hide heavy Mistakes warning container
+            // DETAILED ("Chi tiết"): Show ALL sections (Final Answer + Full Steps + Formulas + Mistakes + Follow-ups)
+            // NOTE: Follow-up practice questions are ALWAYS VISIBLE & CLICKABLE across all 3 styles!
+            when (item.style) {
+                ExplanationStyle.CONCISE -> {
+                    tvLabelSteps.visibility = View.GONE
+                    tvStepsList.visibility = View.GONE
+                    tvLabelFormulas.visibility = View.GONE
+                    tvFormulasList.visibility = View.GONE
+                    layoutMistakesContainer.visibility = View.GONE
+                    tvLabelFollowUps.visibility = View.VISIBLE
+                    layoutFollowUpsContainer.visibility = View.VISIBLE
+                }
+                ExplanationStyle.STEP_BY_STEP -> {
+                    tvLabelSteps.visibility = View.VISIBLE
+                    tvStepsList.visibility = View.VISIBLE
+                    tvLabelFormulas.visibility = View.VISIBLE
+                    tvFormulasList.visibility = View.VISIBLE
+                    layoutMistakesContainer.visibility = View.GONE
+                    tvLabelFollowUps.visibility = View.VISIBLE
+                    layoutFollowUpsContainer.visibility = View.VISIBLE
+                }
+                ExplanationStyle.DETAILED -> {
+                    tvLabelSteps.visibility = View.VISIBLE
+                    tvStepsList.visibility = View.VISIBLE
+                    tvLabelFormulas.visibility = View.VISIBLE
+                    tvFormulasList.visibility = View.VISIBLE
+                    layoutMistakesContainer.visibility = View.VISIBLE
+                    tvLabelFollowUps.visibility = View.VISIBLE
+                    layoutFollowUpsContainer.visibility = View.VISIBLE
+                }
+            }
 
             // Bind structured details
             val ans = item.answer
@@ -159,12 +210,40 @@ class QuestionAdapter(
             }
             tvCommonMistakes.text = mistakesFormatted
 
-            val followUpsFormatted = if (ans.followUpQuestions.isNotEmpty()) {
-                ans.followUpQuestions.joinToString("\n") { "• $it" }
+            // Populate Follow-up Questions dynamically as clickable chips
+            layoutFollowUpsContainer.removeAllViews()
+            if (ans.followUpQuestions.isNotEmpty()) {
+                ans.followUpQuestions.forEach { followUp ->
+                    val tvChip = TextView(context).apply {
+                        text = "👉 $followUp"
+                        textSize = 12f
+                        setTextColor(ContextCompat.getColor(context, R.color.navy_accent))
+                        setPadding(20, 12, 20, 12)
+                        background = ContextCompat.getDrawable(context, R.drawable.bg_rounded_chip)
+                        backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.navy_container_light))
+                        isClickable = true
+                        isFocusable = true
+                        val params = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            setMargins(0, 6, 0, 6)
+                        }
+                        layoutParams = params
+                        setOnClickListener {
+                            onFollowUpClick(followUp)
+                        }
+                    }
+                    layoutFollowUpsContainer.addView(tvChip)
+                }
             } else {
-                if (isEn) "No follow-up practice questions." else "Chưa có câu hỏi mở rộng."
+                val emptyTv = TextView(context).apply {
+                    text = if (isEn) "No follow-up practice questions." else "Chưa có câu hỏi mở rộng."
+                    textSize = 12f
+                    setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+                }
+                layoutFollowUpsContainer.addView(emptyTv)
             }
-            tvFollowUpQuestions.text = followUpsFormatted
         }
     }
 

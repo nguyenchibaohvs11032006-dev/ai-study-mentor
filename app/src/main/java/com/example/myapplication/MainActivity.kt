@@ -1,5 +1,9 @@
 package com.example.myapplication
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
@@ -17,6 +21,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.myapplication.data.model.*
@@ -27,6 +32,8 @@ import com.google.android.material.button.MaterialButton
 class MainActivity : AppCompatActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+
+    private lateinit var nestedScrollView: NestedScrollView
 
     private lateinit var tvUserDisplay: TextView
     private lateinit var btnAuthDialog: MaterialButton
@@ -97,6 +104,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initViews() {
+        nestedScrollView = findViewById(R.id.nestedScrollView)
+
         tvUserDisplay = findViewById(R.id.tvUserDisplay)
         btnAuthDialog = findViewById(R.id.btnAuthDialog)
         btnLogout = findViewById(R.id.btnLogout)
@@ -156,7 +165,10 @@ class MainActivity : AppCompatActivity() {
     private fun setupRecyclerView() {
         questionAdapter = QuestionAdapter(
             onBookmarkClick = { item -> viewModel.toggleBookmark(item) },
-            onDeleteClick = { item -> viewModel.deleteQuestion(item) }
+            onDeleteClick = { item -> viewModel.deleteQuestion(item) },
+            onFollowUpClick = { questionText -> handleFollowUpClick(questionText) },
+            onCopyClick = { item -> copySolutionToClipboard(item) },
+            onShareClick = { item -> shareSolution(item) }
         )
         rvHistory.layoutManager = LinearLayoutManager(this)
         rvHistory.adapter = questionAdapter
@@ -236,6 +248,97 @@ class MainActivity : AppCompatActivity() {
         btnFilterBookmark.setOnClickListener {
             viewModel.toggleOnlyBookmarkedFilter()
         }
+    }
+
+    private fun handleFollowUpClick(rawText: String) {
+        // Strip prefixes if present
+        val cleanText = rawText
+            .replace(Regex("""^[•👉🎯1234567890.\s]+"""), "")
+            .replace(Regex("""^Thử đặt câu hỏi Toán học:\s*"""), "")
+            .replace(Regex("""^Try asking a Math problem:\s*"""), "")
+            .trim()
+            .trim('\'', '"', '?') + "?"
+
+        etQuestionInput.setText(cleanText)
+        etQuestionInput.requestFocus()
+        nestedScrollView.smoothScrollTo(0, etQuestionInput.top)
+
+        Toast.makeText(this, "Đã điền câu hỏi luyện tập: $cleanText", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun copySolutionToClipboard(item: QuestionItem) {
+        val isEn = item.language == "en" || item.language == "other"
+        val sb = StringBuilder()
+        if (isEn) {
+            sb.append("🎓 AI Study Mentor Solution\n")
+            sb.append("Question: ${item.questionText}\n")
+            sb.append("💡 Final Answer: ${item.answer.finalAnswer}\n\n")
+            if (item.answer.steps.isNotEmpty()) {
+                sb.append("📌 Detailed Steps:\n")
+                item.answer.steps.forEachIndexed { i, s -> sb.append("${i + 1}. $s\n") }
+                sb.append("\n")
+            }
+            if (item.answer.formulasOrConcepts.isNotEmpty()) {
+                sb.append("📐 Key Formulas: ${item.answer.formulasOrConcepts.joinToString("; ")}\n")
+            }
+        } else {
+            sb.append("🎓 Lời giải từ AI Study Mentor\n")
+            sb.append("Câu hỏi: ${item.questionText}\n")
+            sb.append("💡 Đáp án cuối cùng: ${item.answer.finalAnswer}\n\n")
+            if (item.answer.steps.isNotEmpty()) {
+                sb.append("📌 Các bước giải chi tiết:\n")
+                item.answer.steps.forEachIndexed { i, s -> sb.append("${i + 1}. $s\n") }
+                sb.append("\n")
+            }
+            if (item.answer.formulasOrConcepts.isNotEmpty()) {
+                sb.append("📐 Công thức chính: ${item.answer.formulasOrConcepts.joinToString("; ")}\n")
+            }
+        }
+
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newPlainText("AI Solution", sb.toString())
+        clipboard.setPrimaryClip(clip)
+
+        val msg = if (isEn) "Solution copied to clipboard!" else "Đã sao chép lời giải vào bộ nhớ tạm!"
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun shareSolution(item: QuestionItem) {
+        val isEn = item.language == "en" || item.language == "other"
+        val sb = StringBuilder()
+        if (isEn) {
+            sb.append("🎓 AI Study Mentor Solution\n")
+            sb.append("Question: ${item.questionText}\n")
+            sb.append("💡 Final Answer: ${item.answer.finalAnswer}\n\n")
+            if (item.answer.steps.isNotEmpty()) {
+                sb.append("📌 Detailed Steps:\n")
+                item.answer.steps.forEachIndexed { i, s -> sb.append("${i + 1}. $s\n") }
+                sb.append("\n")
+            }
+            if (item.answer.formulasOrConcepts.isNotEmpty()) {
+                sb.append("📐 Key Formulas: ${item.answer.formulasOrConcepts.joinToString("; ")}\n")
+            }
+        } else {
+            sb.append("🎓 Lời giải từ AI Study Mentor\n")
+            sb.append("Câu hỏi: ${item.questionText}\n")
+            sb.append("💡 Đáp án cuối cùng: ${item.answer.finalAnswer}\n\n")
+            if (item.answer.steps.isNotEmpty()) {
+                sb.append("📌 Các bước giải chi tiết:\n")
+                item.answer.steps.forEachIndexed { i, s -> sb.append("${i + 1}. $s\n") }
+                sb.append("\n")
+            }
+            if (item.answer.formulasOrConcepts.isNotEmpty()) {
+                sb.append("📐 Công thức chính: ${item.answer.formulasOrConcepts.joinToString("; ")}\n")
+            }
+        }
+
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, if (isEn) "AI Mentor Solution" else "Lời giải AI Mentor")
+            putExtra(Intent.EXTRA_TEXT, sb.toString())
+        }
+        val chooserTitle = if (isEn) "Share AI Solution via" else "Chia sẻ lời giải AI qua"
+        startActivity(Intent.createChooser(shareIntent, chooserTitle))
     }
 
     private fun observeViewModel() {

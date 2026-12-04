@@ -115,7 +115,7 @@
             android:textColor="@color/text_primary"
             android:textSize="15sp"
             android:textStyle="bold"
-            tools:text="Solve linear equation: 2x + 6 = 0" />
+            tools:text="Giải phương trình 2x^2 - 4x - 1 = 0" />
 
         <!-- Attached Image & Timestamp Footer -->
         <LinearLayout
@@ -197,7 +197,7 @@
                 android:textColor="@color/navy_primary"
                 android:textSize="14sp"
                 android:textStyle="bold"
-                tools:text="Nghiệm x = -3" />
+                tools:text="Nghiệm x1 = 2.22 và x2 = -0.22" />
 
             <!-- Solution Steps -->
             <TextView
@@ -242,6 +242,7 @@
 
             <!-- Common Mistakes Box -->
             <LinearLayout
+                android:id="@+id/layoutMistakesContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
@@ -274,19 +275,53 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="🎯 Câu hỏi gợi ý luyện tập thêm:"
+                android:text="🎯 Câu hỏi gợi ý luyện tập thêm (Nhấn vào để luyện tập):"
                 android:textColor="@color/navy_accent"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/tvFollowUpQuestions"
+            <LinearLayout
+                android:id="@+id/layoutFollowUpsContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp"
-                tools:text="• Solve 3x - 12 = 0?" />
+                android:orientation="vertical" />
+
+            <!-- Action Buttons Row: Copy & Share -->
+            <LinearLayout
+                android:id="@+id/layoutActionButtons"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="end|center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCopySolution"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="0dp"
+                    android:text="📋 Sao chép"
+                    android:textColor="@color/navy_accent"
+                    android:textSize="12sp"
+                    app:strokeColor="@color/navy_accent" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnShareSolution"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginStart="8dp"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="0dp"
+                    android:text="🔗 Chia sẻ"
+                    android:textColor="@color/navy_accent"
+                    android:textSize="12sp"
+                    app:strokeColor="@color/navy_accent" />
+            </LinearLayout>
+
         </LinearLayout>
 
     </LinearLayout>

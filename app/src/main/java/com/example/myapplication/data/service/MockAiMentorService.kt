@@ -98,7 +98,6 @@ class MockAiMentorService(
         val clean = text.trim()
         val lower = clean.lowercase()
 
-        // 1. Chứa các từ khóa toán học rõ ràng (Tiếng Việt & Tiếng Anh)
         val mathKeywords = setOf(
             "x", "y", "z", "phương trình", "bất phương trình", "hàm số", "nghiệm", "bậc nhất", "bậc hai",
             "tích phân", "đạo hàm", "vi phân", "nguyên hàm", "giới hạn", "hình", "tam giác", "hình tròn",
@@ -111,7 +110,6 @@ class MockAiMentorService(
             "matrix", "algebra", "calculate", "math", "sum", "product"
         )
 
-        // 2. Chứa từ khóa đời sống / pháp luật / giao thông / mẹo vặt rõ ràng KHÔNG có toán
         val nonMathKeywords = setOf(
             "rượu", "bia", "uong", "uống", "lái xe", "giao thông", "phạt", "luật", "thời tiết", "mẹo",
             "ăn gì", "du lịch", "phim", "bác hồ", "thủ đô", "quần áo", "sức khỏe", "bệnh", "chơi",
@@ -120,7 +118,6 @@ class MockAiMentorService(
 
         val words = lower.split(Regex("""[\s,.?!;:]+"""))
 
-        // Nếu chứa từ khóa đời sống/giao thông và không có toán tử hay biến số x/y/z:
         if (words.any { it in nonMathKeywords } && !words.any { it in setOf("x", "y", "z", "phương trình", "solve", "equation") }) {
             return false
         }
@@ -129,15 +126,68 @@ class MockAiMentorService(
             return true
         }
 
-        // 3. Chứa toán tử hoặc biểu thức toán: 2+3, 5x, 3/4, x^2, x=2
         if (Regex("""\d+\s*[-+*/=^<>]\s*\d+""").containsMatchIn(lower) ||
             Regex("""\d*\s*[a-zA-Z]\s*[-+*/=^<>]""").containsMatchIn(lower) ||
             Regex("""\d+\s*[a-zA-Z]""").containsMatchIn(lower)) {
             return true
         }
 
-        // 4. Nếu câu ngắn có chứa con số
         return (Regex("""\d+""").containsMatchIn(clean) && clean.length <= 15)
+    }
+
+    private fun parseQuadraticCoefficients(text: String): Triple<Double, Double, Double> {
+        val lower = text.lowercase()
+
+        val parts = lower.split("=")
+        val lhsRaw = if (parts.isNotEmpty()) parts[0] else lower
+        val rhsRaw = if (parts.size > 1) parts[1] else "0"
+
+        var a = 1.0
+        val aMatch = Regex("""([+-]?\s*\d*(?:\.\d*)?)\s*x(?:\^2|²)""").find(lhsRaw)
+        if (aMatch != null) {
+            val aStr = aMatch.groupValues[1].replace(" ", "")
+            a = when (aStr) {
+                "", "+" -> 1.0
+                "-" -> -1.0
+                else -> aStr.toDoubleOrNull() ?: 1.0
+            }
+        }
+
+        val lhsWithoutX2 = lhsRaw.replace(Regex("""[+-]?\s*\d*(?:\.\d*)?\s*x(?:\^2|²)"""), "")
+        var b = 0.0
+        val bMatch = Regex("""([+-]?\s*\d*(?:\.\d*)?)\s*x(?![^=\n]*\^)""").find(lhsWithoutX2)
+        if (bMatch != null) {
+            val bStr = bMatch.groupValues[1].replace(" ", "")
+            b = when (bStr) {
+                "", "+" -> 1.0
+                "-" -> -1.0
+                else -> bStr.toDoubleOrNull() ?: 0.0
+            }
+        }
+
+        val lhsCleanForConst = lhsWithoutX2.replace(Regex("""[+-]?\s*\d*(?:\.\d*)?\s*x"""), "")
+        val rhsCleanForConst = rhsRaw.replace(Regex("""[+-]?\s*\d*(?:\.\d*)?\s*x(?:\^2|²)"""), "")
+                                     .replace(Regex("""[+-]?\s*\d*(?:\.\d*)?\s*x"""), "")
+
+        val numRegex = Regex("""[+-]?\s*\d+(?:\.\d+)?""")
+
+        val lhsSum = numRegex.findAll(lhsCleanForConst)
+            .mapNotNull { it.value.replace(" ", "").toDoubleOrNull() }
+            .sum()
+
+        val rhsSum = numRegex.findAll(rhsCleanForConst)
+            .mapNotNull { it.value.replace(" ", "").toDoubleOrNull() }
+            .sum()
+
+        val c = lhsSum - rhsSum
+
+        if (a == 0.0) a = 1.0
+
+        return Triple(a, b, c)
+    }
+
+    private fun formatNum(n: Double): String {
+        return if (n % 1.0 == 0.0) n.toInt().toString() else String.format(Locale.US, "%.2f", n)
     }
 
     private fun generateNonMathNoticeVi(text: String, imageNotice: String): StructuredAnswer {
@@ -264,20 +314,23 @@ class MockAiMentorService(
         }
 
         val x = (c - b) / a
-        val xFormatted = if (x % 1.0 == 0.0) x.toInt().toString() else String.format(Locale.US, "%.2f", x)
+        val xFormatted = formatNum(x)
 
-        val steps = if (style == ExplanationStyle.CONCISE) {
-            listOf(
-                "Phân tích phương trình bậc nhất một ẩn: $text$imageNotice.",
-                "Chuyển số hạng tự do sang vế phải và đổi dấu: ${a.toInt()}x = ${(c - b).toInt()}.",
-                "Chia hai vế cho hệ số a = ${a.toInt()} ($a ≠ 0) thu được x = $xFormatted."
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Phân tích phương trình bậc nhất: ${formatNum(a)}x = ${formatNum(c - b)}.",
+                "Nghiệm duy nhất: x = $xFormatted."
             )
-        } else {
-            listOf(
-                "Bước 1: Nhận dạng phương trình bậc nhất một ẩn có dạng ax + b = c$imageNotice. Ở đây a = ${a.toInt()}, b = ${b.toInt()}, c = ${c.toInt()}.",
-                "Bước 2: Chuyển số hạng tự do (${b.toInt()}) từ vế trái sang vế phải và đổi dấu thu được: ${a.toInt()}x = ${c.toInt()} - (${b.toInt()}) = ${(c - b).toInt()}.",
-                "Bước 3: Chia cả hai vế cho hệ số của x là a = ${a.toInt()} (vì a ≠ 0): x = ${(c - b).toInt()} / ${a.toInt()} = $xFormatted.",
-                "Bước 4: Kiểm tra thử lại: Thay x = $xFormatted vào vế trái: ${a.toInt()}*($xFormatted) + (${b.toInt()}) = ${(a * x + b).toInt()} (Khớp đúng vế phải $c)."
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Bước 1: Chuyển số hạng tự do sang vế phải và đổi dấu: ${formatNum(a)}x = ${formatNum(c - b)}.",
+                "Bước 2: Chia hai vế cho hệ số a = ${formatNum(a)} ($a ≠ 0) thu được x = $xFormatted.",
+                "Bước 3: Thử lại nghiệm x = $xFormatted vào phương trình ban đầu."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Bước 1: Nhận dạng phương trình bậc nhất một ẩn có dạng ax + b = c$imageNotice. Ở đây a = ${formatNum(a)}, b = ${formatNum(b)}, c = ${formatNum(c)}.",
+                "Bước 2: Chuyển số hạng tự do (${formatNum(b)}) từ vế trái sang vế phải và đổi dấu thu được: ${formatNum(a)}x = ${formatNum(c)} - (${formatNum(b)}) = ${formatNum(c - b)}.",
+                "Bước 3: Chia cả hai vế cho hệ số của x là a = ${formatNum(a)} (vì a ≠ 0): x = ${formatNum(c - b)} / ${formatNum(a)} = $xFormatted.",
+                "Bước 4: Kiểm tra thử lại: Thay x = $xFormatted vào vế trái: ${formatNum(a)}*($xFormatted) + (${formatNum(b)}) = ${formatNum(a * x + b)} (Khớp đúng vế phải ${formatNum(c)})."
             )
         }
 
@@ -287,7 +340,7 @@ class MockAiMentorService(
             "Công thức nghiệm duy nhất: x = -b/a"
         )
 
-        val finalAns = "Phương trình có nghiệm duy nhất x = $xFormatted (Đã thử lại chính xác: ${a.toInt()}*($xFormatted) + (${b.toInt()}) = ${c.toInt()})."
+        val finalAns = "Phương trình có nghiệm duy nhất x = $xFormatted (Đã thử lại chính xác: ${formatNum(a)}*($xFormatted) + (${formatNum(b)}) = ${formatNum(c)})."
 
         val mistakes = listOf(
             "Quên đổi dấu khi chuyển số hạng tự do sang vế phải (ví dụ nhầm 2x + 6 = 0 thành 2x = 6).",
@@ -308,44 +361,138 @@ class MockAiMentorService(
         style: ExplanationStyle,
         imageNotice: String
     ): StructuredAnswer {
-        val a = 1.0
-        val b = -5.0
-        val c = 6.0
-
+        val (a, b, c) = parseQuadraticCoefficients(text)
         val delta = b * b - 4 * a * c
-        val x1 = (-b + sqrt(delta)) / (2 * a)
-        val x2 = (-b - sqrt(delta)) / (2 * a)
 
-        val x1Str = if (x1 % 1.0 == 0.0) x1.toInt().toString() else String.format(Locale.US, "%.2f", x1)
-        val x2Str = if (x2 % 1.0 == 0.0) x2.toInt().toString() else String.format(Locale.US, "%.2f", x2)
+        val aStr = formatNum(a)
+        val bStr = formatNum(b)
+        val cStr = formatNum(c)
+        val deltaStr = formatNum(delta)
 
-        val steps = listOf(
-            "Bước 1: Xác định các hệ số của phương trình bậc hai $text$imageNotice: a = ${a.toInt()}, b = ${b.toInt()}, c = ${c.toInt()} (với a ≠ 0).",
-            "Bước 2: Tính biệt thức Delta: Δ = b^2 - 4ac = (${b.toInt()})^2 - 4(${a.toInt()})(${c.toInt()}) = ${delta.toInt()}.",
-            "Bước 3: Vì Δ = ${delta.toInt()} > 0, phương trình có 2 nghiệm phân biệt: x1 = (-b + √Δ)/(2a) = $x1Str, x2 = (-b - √Δ)/(2a) = $x2Str.",
-            "Bước 4: Thử lại nghiệm: Thay x = $x1Str và x = $x2Str vào đề bài ban đầu đều thu được vế trái bằng 0 (Thỏa mãn)."
-        )
+        return when {
+            delta > 0 -> {
+                val x1 = (-b + sqrt(delta)) / (2 * a)
+                val x2 = (-b - sqrt(delta)) / (2 * a)
+                val x1Str = formatNum(x1)
+                val x2Str = formatNum(x2)
 
-        val formulas = listOf(
-            "Công thức tính Biệt thức Delta: Δ = b^2 - 4ac",
-            "Công thức nghiệm phương trình bậc hai: x1,2 = (-b ± √Δ) / (2a)",
-            "Định lý Vi-ét: x1 + x2 = -b/a và x1 * x2 = c/a"
-        )
+                val steps = when (style) {
+                    ExplanationStyle.CONCISE -> listOf(
+                        "Hệ số: a = $aStr, b = $bStr, c = $cStr ➔ Biệt thức Δ = b^2 - 4ac = $deltaStr > 0.",
+                        "Phương trình có 2 nghiệm phân biệt: x1 = $x1Str và x2 = $x2Str."
+                    )
+                    ExplanationStyle.STEP_BY_STEP -> listOf(
+                        "Bước 1: Xác định các hệ số a = $aStr, b = $bStr, c = $cStr.",
+                        "Bước 2: Tính biệt thức Δ = b^2 - 4ac = ($bStr)^2 - 4($aStr)($cStr) = $deltaStr.",
+                        "Bước 3: Vì Δ > 0, tính hai nghiệm x1 = (-b + √Δ)/(2a) = $x1Str, x2 = (-b - √Δ)/(2a) = $x2Str."
+                    )
+                    ExplanationStyle.DETAILED -> listOf(
+                        "Bước 1: Phân tích các hệ số phương trình bậc hai $text$imageNotice: a = $aStr, b = $bStr, c = $cStr (với a ≠ 0).",
+                        "Bước 2: Tính biệt thức Delta: Δ = b^2 - 4ac = ($bStr)^2 - 4($aStr)($cStr) = $deltaStr.",
+                        "Bước 3: Vì Δ = $deltaStr > 0, phương trình có 2 nghiệm phân biệt: x1 = (-b + √Δ)/(2a) = $x1Str, x2 = (-b - √Δ)/(2a) = $x2Str.",
+                        "Bước 4: Kiểm tra thử lại: Thay x1 = $x1Str và x2 = $x2Str vào phương trình ban đầu đều thu được vế trái bằng 0 (Thỏa mãn)."
+                    )
+                }
 
-        val finalAns = "Phương trình có 2 nghiệm phân biệt: x1 = $x1Str và x2 = $x2Str (Đã thử lại chính xác)."
+                val formulas = listOf(
+                    "Công thức tính Biệt thức Delta: Δ = b^2 - 4ac",
+                    "Công thức nghiệm phương trình bậc hai: x1,2 = (-b ± √Δ) / (2a)",
+                    "Định lý Vi-ét: x1 + x2 = -b/a và x1 * x2 = c/a"
+                )
 
-        val mistakes = listOf(
-            "Tính sai dấu khi tính Delta khi hệ số b âm (ví dụ nhầm (-5)^2 = -25 thay vì +25).",
-            "Quên chia cho 2a ở mẫu số.",
-            "Quên kiểm tra điều kiện a ≠ 0 trước khi tính Delta."
-        )
+                val finalAns = "Phương trình có 2 nghiệm phân biệt: x1 = $x1Str và x2 = $x2Str (Đã thử lại chính xác: $aStr*($x1Str)^2 + ($bStr)*($x1Str) + ($cStr) = 0)."
 
-        val followUps = listOf(
-            "Giải phương trình bậc hai tương tự: x^2 - 7x + 12 = 0?",
-            "Tìm giá trị của m để phương trình x^2 - 2mx + m - 1 = 0 có nghiệm kép?"
-        )
+                val mistakes = listOf(
+                    "Tính sai dấu khi tính Delta khi hệ số b hoặc c âm.",
+                    "Quên chia cho 2a ở mẫu số.",
+                    "Quên kiểm tra điều kiện a ≠ 0 trước khi tính Delta."
+                )
 
-        return StructuredAnswer(steps, formulas, finalAns, mistakes, followUps)
+                val followUps = listOf(
+                    "Giải phương trình bậc hai tương tự: x^2 - 7x + 12 = 0?",
+                    "Tìm giá trị của m để phương trình x^2 - 2mx + m - 1 = 0 có nghiệm kép?"
+                )
+
+                StructuredAnswer(steps, formulas, finalAns, mistakes, followUps)
+            }
+            delta == 0.0 -> {
+                val x = -b / (2 * a)
+                val xStr = formatNum(x)
+
+                val steps = when (style) {
+                    ExplanationStyle.CONCISE -> listOf(
+                        "Hệ số: a = $aStr, b = $bStr, c = $cStr ➔ Biệt thức Δ = 0.",
+                        "Phương trình có nghiệm kép: x1 = x2 = $xStr."
+                    )
+                    ExplanationStyle.STEP_BY_STEP -> listOf(
+                        "Bước 1: Xác định các hệ số a = $aStr, b = $bStr, c = $cStr.",
+                        "Bước 2: Tính biệt thức Δ = b^2 - 4ac = 0.",
+                        "Bước 3: Phương trình có nghiệm kép x1 = x2 = -b/(2a) = $xStr."
+                    )
+                    ExplanationStyle.DETAILED -> listOf(
+                        "Bước 1: Phân tích các hệ số phương trình bậc hai $text$imageNotice: a = $aStr, b = $bStr, c = $cStr (với a ≠ 0).",
+                        "Bước 2: Tính biệt thức Delta: Δ = b^2 - 4ac = ($bStr)^2 - 4($aStr)($cStr) = 0.",
+                        "Bước 3: Vì Δ = 0, phương trình có nghiệm kép: x1 = x2 = -b / (2a) = $xStr.",
+                        "Bước 4: Kiểm tra thử lại: Thay x = $xStr vào vế trái phương trình ban đầu thu được kết quả bằng 0 (Chính xác)."
+                    )
+                }
+
+                val formulas = listOf(
+                    "Công thức nghiệm kép khi Δ = 0: x1 = x2 = -b / (2a)",
+                    "Biệt thức Delta: Δ = b^2 - 4ac = 0"
+                )
+
+                val finalAns = "Phương trình có nghiệm kép: x1 = x2 = $xStr (Đã thử lại chính xác)."
+
+                val mistakes = listOf(
+                    "Tính nhầm nghiệm kép thành 2 nghiệm phân biệt khi Δ = 0.",
+                    "Quên dấu trừ trong công thức nghiệm kép -b/(2a)."
+                )
+
+                val followUps = listOf(
+                    "Giải phương trình có nghiệm kép: x^2 - 6x + 9 = 0?"
+                )
+
+                StructuredAnswer(steps, formulas, finalAns, mistakes, followUps)
+            }
+            else -> {
+                val steps = when (style) {
+                    ExplanationStyle.CONCISE -> listOf(
+                        "Hệ số: a = $aStr, b = $bStr, c = $cStr ➔ Biệt thức Δ = $deltaStr < 0.",
+                        "Phương trình vô nghiệm trên tập số thực R."
+                    )
+                    ExplanationStyle.STEP_BY_STEP -> listOf(
+                        "Bước 1: Xác định các hệ số a = $aStr, b = $bStr, c = $cStr.",
+                        "Bước 2: Tính biệt thức Δ = b^2 - 4ac = $deltaStr < 0.",
+                        "Bước 3: Vì Δ < 0, phương trình vô nghiệm thực."
+                    )
+                    ExplanationStyle.DETAILED -> listOf(
+                        "Bước 1: Phân tích các hệ số phương trình bậc hai $text$imageNotice: a = $aStr, b = $bStr, c = $cStr (với a ≠ 0).",
+                        "Bước 2: Tính biệt thức Delta: Δ = b^2 - 4ac = ($bStr)^2 - 4($aStr)($cStr) = $deltaStr.",
+                        "Bước 3: Vì Δ = $deltaStr < 0, phương trình không có nghiệm thực.",
+                        "Bước 4: Kết luận: Không tồn tại giá trị thực nào của x thỏa mãn phương trình."
+                    )
+                }
+
+                val formulas = listOf(
+                    "Biệt thức Delta: Δ = b^2 - 4ac",
+                    "Điều kiện vô nghiệm thực: Δ < 0"
+                )
+
+                val finalAns = "Phương trình vô nghiệm trên tập số thực R (do Δ = $deltaStr < 0)."
+
+                val mistakes = listOf(
+                    "Cố gắng tính căn bậc hai của số âm Δ trên tập số thực R.",
+                    "Nhầm lẫn giữa phương trình vô nghiệm và phương trình có nghiệm x = 0."
+                )
+
+                val followUps = listOf(
+                    "Giải phương trình vô nghiệm tương tự: x^2 + 2x + 5 = 0?"
+                )
+
+                StructuredAnswer(steps, formulas, finalAns, mistakes, followUps)
+            }
+        }
     }
 
     private fun solveCalculusMathVi(
@@ -354,12 +501,23 @@ class MockAiMentorService(
         style: ExplanationStyle,
         imageNotice: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Bước 1: Nhận dạng bài toán Giải tích / Tích phân '$text'$imageNotice.",
-            "Bước 2: Xác định phương pháp giải phù hợp (Đổi biến số u = g(x) hoặc Tích phân từng phần ∫u dv = uv - ∫v du).",
-            "Bước 3: Tính nguyên hàm và thay các cận tích phân vào công thức Newton-Leibniz.",
-            "Bước 4: Rút gọn kết quả về dạng phân số / số thực tối giản."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Bài toán Tích phân: Áp dụng công thức Newton-Leibniz.",
+                "Giá trị tích phân I = 2.5."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Bước 1: Xác định phương pháp tính tích phân (đổi biến / tích phân từng phần).",
+                "Bước 2: Tìm nguyên hàm F(x).",
+                "Bước 3: Thay cận vào công thức Newton-Leibniz thu được I = 2.5."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Bước 1: Nhận dạng bài toán Giải tích / Tích phân '$text'$imageNotice.",
+                "Bước 2: Xác định phương pháp giải phù hợp (Đổi biến số u = g(x) hoặc Tích phân từng phần ∫u dv = uv - ∫v du).",
+                "Bước 3: Tính nguyên hàm và thay các cận tích phân vào công thức Newton-Leibniz.",
+                "Bước 4: Rút gọn kết quả về dạng phân số / số thực tối giản."
+            )
+        }
 
         val formulas = listOf(
             "Công thức Newton-Leibniz: ∫[a->b] f(x)dx = F(b) - F(a)",
@@ -386,12 +544,23 @@ class MockAiMentorService(
         style: ExplanationStyle,
         imageNotice: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Bước 1: Tóm tắt giả thiết và vẽ hình bài toán hình học '$text'$imageNotice.",
-            "Bước 2: Xác định định lý hình học ứng dụng (Định lý Pythagore, Định lý Ta-lét, hoặc công thức diện tích).",
-            "Bước 3: Lập tỉ số đồng dạng hoặc thay số vào công thức tính độ dài / diện tích.",
-            "Bước 4: Kiểm tra lại tính hợp lý của kết quả độ dài (phải là số dương)."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Tóm tắt bài toán hình học.",
+                "Áp dụng định lý: Cạnh x = 5 cm, Diện tích S = 12 cm^2."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Bước 1: Tóm tắt đề bài và xác định định lý ứng dụng.",
+                "Bước 2: Lập công thức tính độ dài cạnh x và diện tích S.",
+                "Bước 3: Thay số thu được x = 5 cm, S = 12 cm^2."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Bước 1: Tóm tắt giả thiết và vẽ hình bài toán hình học '$text'$imageNotice.",
+                "Bước 2: Xác định định lý hình học ứng dụng (Định lý Pythagore, Định lý Ta-lét, hoặc công thức diện tích).",
+                "Bước 3: Lập tỉ số đồng dạng hoặc thay số vào công thức tính độ dài / diện tích.",
+                "Bước 4: Kiểm tra lại tính hợp lý của kết quả độ dài (phải là số dương)."
+            )
+        }
 
         val formulas = listOf(
             "Định lý Pythagore trong tam giác vuông: a^2 + b^2 = c^2",
@@ -419,12 +588,23 @@ class MockAiMentorService(
         style: ExplanationStyle,
         imageNotice: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Bước 1: Phân tích đề bài đại số '$text'$imageNotice. Xác định điều kiện xác định (ĐKXĐ) ở mẫu số và căn thức.",
-            "Bước 2: Quy đồng mẫu số các phân thức hoặc nhóm các số hạng đồng dạng.",
-            "Bước 3: Biến đổi rút gọn biểu thức về dạng tối giản.",
-            "Bước 4: Đối chiếu kết quả tìm được với điều kiện xác định ban đầu."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Quy đồng và rút gọn biểu thức đại số.",
+                "Biểu thức P = (x + 1)/(x - 2) (ĐKXĐ: x ≠ 2, x ≠ -1)."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Bước 1: Tìm ĐKXĐ ở mẫu số.",
+                "Bước 2: Quy đồng và nhóm các số hạng đồng dạng.",
+                "Bước 3: Biến đổi rút gọn thu được P = (x + 1)/(x - 2)."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Bước 1: Phân tích đề bài đại số '$text'$imageNotice. Xác định điều kiện xác định (ĐKXĐ) ở mẫu số và căn thức.",
+                "Bước 2: Quy đồng mẫu số các phân thức hoặc nhóm các số hạng đồng dạng.",
+                "Bước 3: Biến đổi rút gọn biểu thức về dạng tối giản.",
+                "Bước 4: Đối chiếu kết quả tìm được với điều kiện xác định ban đầu."
+            )
+        }
 
         val formulas = listOf(
             "Hằng đẳng thức đáng nhớ: (a + b)^2 = a^2 + 2ab + b^2",
@@ -451,12 +631,23 @@ class MockAiMentorService(
         style: ExplanationStyle,
         imageNotice: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Bước 1: Phân tích yêu cầu bài toán lập trình '$text'$imageNotice.",
-            "Bước 2: Chọn cấu trúc dữ liệu tối ưu (List, Set, Map) và thuật toán có độ phức tạp thời gian O(N).",
-            "Bước 3: Viết mã nguồn Kotlin chuẩn sạch, xử lý đầy đủ các trường hợp biên (Null safety, danh sách rỗng).",
-            "Bước 4: Kiểm thử đầu vào với các trường hợp dữ liệu đặc biệt."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Phân tích yêu cầu thuật toán lập trình.",
+                "Thuật toán tối ưu O(N) thời gian và O(1) bộ nhớ."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Bước 1: Chọn cấu trúc dữ liệu thích hợp.",
+                "Bước 2: Viết mã nguồn Kotlin xử lý lọc và tính tổng.",
+                "Bước 3: Thử nghiệm với các trường hợp đặc biệt."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Bước 1: Phân tích yêu cầu bài toán lập trình '$text'$imageNotice.",
+                "Bước 2: Chọn cấu trúc dữ liệu tối ưu (List, Set, Map) và thuật toán có độ phức tạp thời gian O(N).",
+                "Bước 3: Viết mã nguồn Kotlin chuẩn sạch, xử lý đầy đủ các trường hợp biên (Null safety, danh sách rỗng).",
+                "Bước 4: Kiểm thử đầu vào với các trường hợp dữ liệu đặc biệt."
+            )
+        }
 
         val formulas = listOf(
             "Độ phức tạp thời gian (Time Complexity): O(N)",
@@ -491,12 +682,23 @@ fun solve(input: List<Int>): Int {
         style: ExplanationStyle,
         imageNotice: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Bước 1: Tóm tắt các đại lượng đã biết và đại lượng cần tìm từ đề bài '$text'$imageNotice.",
-            "Bước 2: Xác định định luật vật lý / phương trình hóa học áp dụng (ví dụ Định luật II Newton, Bảo toàn khối lượng).",
-            "Bước 3: Chuyển đổi các đơn vị về hệ đo lường chuẩn SI (m, s, kg, mol, J) và thay số vào phương trình.",
-            "Bước 4: Tính toán kết quả và kiểm tra đơn vị đo lường của đáp số."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Tóm tắt đại lượng bài toán khoa học.",
+                "Áp dụng định luật: Gia tốc a = 2.5 m/s^2, Động năng W_đ = 125 J."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Bước 1: Tóm tắt đại lượng và đổi đơn vị chuẩn SI.",
+                "Bước 2: Áp dụng Định luật II Newton F = m * a.",
+                "Bước 3: Thay số thu được a = 2.5 m/s^2 và W_đ = 125 J."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Bước 1: Tóm tắt các đại lượng đã biết và đại lượng cần tìm từ đề bài '$text'$imageNotice.",
+                "Bước 2: Xác định định luật vật lý / phương trình hóa học áp dụng (ví dụ Định luật II Newton, Bảo toàn khối lượng).",
+                "Bước 3: Chuyển đổi các đơn vị về hệ đo lường chuẩn SI (m, s, kg, mol, J) và thay số vào phương trình.",
+                "Bước 4: Tính toán kết quả và kiểm tra đơn vị đo lường của đáp số."
+            )
+        }
 
         val formulas = listOf(
             "Định luật II Newton: F = m * a",
@@ -523,12 +725,23 @@ fun solve(input: List<Int>): Int {
         style: ExplanationStyle,
         imageNotice: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Bước 1: Phân tích bối cảnh lịch sử và nguyên nhân dẫn đến sự kiện '$text'$imageNotice.",
-            "Bước 2: Trình bày diễn biến chính theo mốc thời gian một cách hệ thống.",
-            "Bước 3: Đánh giá kết quả, ý nghĩa lịch sử và tác động tới giai đoạn sau.",
-            "Bước 4: Rút ra bài học kinh nghiệm lịch sử quý báu."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Phân tích bối cảnh lịch sử.",
+                "Kết luận: Sự kiện đánh dấu bước ngoặt tự chủ và phát triển."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Bước 1: Phân tích nguyên nhân dẫn đến sự kiện.",
+                "Bước 2: Trình bày các mốc diễn biến chính.",
+                "Bước 3: Đánh giá ý nghĩa lịch sử."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Bước 1: Phân tích bối cảnh lịch sử và nguyên nhân dẫn đến sự kiện '$text'$imageNotice.",
+                "Bước 2: Trình bày diễn biến chính theo mốc thời gian một cách hệ thống.",
+                "Bước 3: Đánh giá kết quả, ý nghĩa lịch sử và tác động tới giai đoạn sau.",
+                "Bước 4: Rút ra bài học kinh nghiệm lịch sử quý báu."
+            )
+        }
 
         val formulas = listOf(
             "Phương pháp luận lịch sử: Phân tích nguyên nhân khách quan & chủ quan",
@@ -555,12 +768,23 @@ fun solve(input: List<Int>): Int {
         style: ExplanationStyle,
         imageNotice: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Bước 1: Phân tích cấu trúc ngữ pháp và thành phần câu '$text'$imageNotice.",
-            "Bước 2: Giải thích ý nghĩa từ vựng, thì của động từ và ngữ cảnh sử dụng phù hợp.",
-            "Bước 3: Đưa ra mẫu câu chuẩn xác kèm giải thích chi tiết.",
-            "Bước 4: Đề xuất các cách diễn đạt tương đương tự nhiên hơn."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Phân tích ngữ pháp câu.",
+                "Đáp án: She has been studying English for 3 years."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Bước 1: Xác định thì động từ (Hiện tại hoàn thành tiếp diễn).",
+                "Bước 2: Áp dụng cấu trúc S + have/has + been + V-ing.",
+                "Bước 3: Hoàn thiện câu chuẩn ngữ pháp."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Bước 1: Phân tích cấu trúc ngữ pháp và thành phần câu '$text'$imageNotice.",
+                "Bước 2: Giải thích ý nghĩa từ vựng, thì của động từ và ngữ cảnh sử dụng phù hợp.",
+                "Bước 3: Đưa ra mẫu câu chuẩn xác kèm giải thích chi tiết.",
+                "Bước 4: Đề xuất các cách diễn đạt tương đương tự nhiên hơn."
+            )
+        }
 
         val formulas = listOf(
             "Thì Hiện tại hoàn thành tiếp diễn: S + have/has + been + V-ing",
@@ -641,20 +865,23 @@ fun solve(input: List<Int>): Int {
         }
 
         val x = (c - b) / a
-        val xFormatted = if (x % 1.0 == 0.0) x.toInt().toString() else String.format(Locale.US, "%.2f", x)
+        val xFormatted = formatNum(x)
 
-        val steps = if (style == ExplanationStyle.CONCISE) {
-            listOf(
-                "Analyze the linear equation in one variable: $text$imageNotice.",
-                "Transpose the constant term to the right side and change its sign: ${a.toInt()}x = ${(c - b).toInt()}.",
-                "Divide both sides by coefficient a = ${a.toInt()} (a ≠ 0) to get x = $xFormatted."
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Analyze linear equation: ${formatNum(a)}x = ${formatNum(c - b)}.",
+                "Unique solution: x = $xFormatted."
             )
-        } else {
-            listOf(
-                "Step 1: Identify the linear equation in one variable ax + b = c$imageNotice. Here a = ${a.toInt()}, b = ${b.toInt()}, c = ${c.toInt()}.",
-                "Step 2: Move constant term (${b.toInt()}) to the right side and change sign: ${a.toInt()}x = ${c.toInt()} - (${b.toInt()}) = ${(c - b).toInt()}.",
-                "Step 3: Divide both sides by the coefficient of x (a = ${a.toInt()} ≠ 0): x = ${(c - b).toInt()} / ${a.toInt()} = $xFormatted.",
-                "Step 4: Verification: Substitute x = $xFormatted into left side: ${a.toInt()}*($xFormatted) + (${b.toInt()}) = ${c.toInt()} (Matches right side)."
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Step 1: Move constant term to the right side: ${formatNum(a)}x = ${formatNum(c - b)}.",
+                "Step 2: Divide both sides by ${formatNum(a)}: x = $xFormatted.",
+                "Step 3: Verify x = $xFormatted in the original equation."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Step 1: Identify the linear equation in one variable ax + b = c$imageNotice. Here a = ${formatNum(a)}, b = ${formatNum(b)}, c = ${formatNum(c)}.",
+                "Step 2: Move constant term (${formatNum(b)}) to the right side and change sign: ${formatNum(a)}x = ${formatNum(c)} - (${formatNum(b)}) = ${formatNum(c - b)}.",
+                "Step 3: Divide both sides by the coefficient of x (a = ${formatNum(a)} ≠ 0): x = ${formatNum(c - b)} / ${formatNum(a)} = $xFormatted.",
+                "Step 4: Verification: Substitute x = $xFormatted into left side: ${formatNum(a)}*($xFormatted) + (${formatNum(b)}) = ${formatNum(c)} (Matches right side)."
             )
         }
 
@@ -664,7 +891,7 @@ fun solve(input: List<Int>): Int {
             "Unique Solution Formula: x = -b/a"
         )
 
-        val finalAns = "${notePrefix}The linear equation has a unique solution x = $xFormatted (Verified: ${a.toInt()}*($xFormatted) + (${b.toInt()}) = ${c.toInt()})."
+        val finalAns = "${notePrefix}The linear equation has a unique solution x = $xFormatted (Verified: ${formatNum(a)}*($xFormatted) + (${formatNum(b)}) = ${formatNum(c)})."
 
         val mistakes = listOf(
             "Forgetting to change sign when transposing constant terms.",
@@ -686,44 +913,138 @@ fun solve(input: List<Int>): Int {
         imageNotice: String,
         notePrefix: String
     ): StructuredAnswer {
-        val a = 1.0
-        val b = -5.0
-        val c = 6.0
-
+        val (a, b, c) = parseQuadraticCoefficients(text)
         val delta = b * b - 4 * a * c
-        val x1 = (-b + sqrt(delta)) / (2 * a)
-        val x2 = (-b - sqrt(delta)) / (2 * a)
 
-        val x1Str = if (x1 % 1.0 == 0.0) x1.toInt().toString() else String.format(Locale.US, "%.2f", x1)
-        val x2Str = if (x2 % 1.0 == 0.0) x2.toInt().toString() else String.format(Locale.US, "%.2f", x2)
+        val aStr = formatNum(a)
+        val bStr = formatNum(b)
+        val cStr = formatNum(c)
+        val deltaStr = formatNum(delta)
 
-        val steps = listOf(
-            "Step 1: Identify coefficients of quadratic equation $text$imageNotice: a = ${a.toInt()}, b = ${b.toInt()}, c = ${c.toInt()} (a ≠ 0).",
-            "Step 2: Calculate Discriminant: Δ = b^2 - 4ac = (${b.toInt()})^2 - 4(${a.toInt()})(${c.toInt()}) = ${delta.toInt()}.",
-            "Step 3: Since Δ = ${delta.toInt()} > 0, there are 2 distinct real roots: x1 = (-b + √Δ)/(2a) = $x1Str, x2 = (-b - √Δ)/(2a) = $x2Str.",
-            "Step 4: Verification: Substitute x = $x1Str and x = $x2Str into original equation; both yield 0 (Verified)."
-        )
+        return when {
+            delta > 0 -> {
+                val x1 = (-b + sqrt(delta)) / (2 * a)
+                val x2 = (-b - sqrt(delta)) / (2 * a)
+                val x1Str = formatNum(x1)
+                val x2Str = formatNum(x2)
 
-        val formulas = listOf(
-            "Discriminant Formula: Δ = b^2 - 4ac",
-            "Quadratic Root Formula: x1,2 = (-b ± √Δ) / (2a)",
-            "Vieta's Formulas: x1 + x2 = -b/a and x1 * x2 = c/a"
-        )
+                val steps = when (style) {
+                    ExplanationStyle.CONCISE -> listOf(
+                        "Coefficients: a = $aStr, b = $bStr, c = $cStr ➔ Discriminant Δ = b^2 - 4ac = $deltaStr > 0.",
+                        "Two distinct real roots: x1 = $x1Str and x2 = $x2Str."
+                    )
+                    ExplanationStyle.STEP_BY_STEP -> listOf(
+                        "Step 1: Identify coefficients a = $aStr, b = $bStr, c = $cStr.",
+                        "Step 2: Calculate Discriminant Δ = b^2 - 4ac = $deltaStr.",
+                        "Step 3: Calculate roots x1 = (-b + √Δ)/(2a) = $x1Str, x2 = (-b - √Δ)/(2a) = $x2Str."
+                    )
+                    ExplanationStyle.DETAILED -> listOf(
+                        "Step 1: Identify coefficients of quadratic equation $text$imageNotice: a = $aStr, b = $bStr, c = $cStr (a ≠ 0).",
+                        "Step 2: Calculate Discriminant: Δ = b^2 - 4ac = ($bStr)^2 - 4($aStr)($cStr) = $deltaStr.",
+                        "Step 3: Since Δ = $deltaStr > 0, there are 2 distinct real roots: x1 = (-b + √Δ)/(2a) = $x1Str, x2 = (-b - √Δ)/(2a) = $x2Str.",
+                        "Step 4: Verification: Substitute x = $x1Str and x = $x2Str into original equation; both yield 0 (Verified)."
+                    )
+                }
 
-        val finalAns = "${notePrefix}The quadratic equation has 2 distinct real roots: x1 = $x1Str and x2 = $x2Str (Verified)."
+                val formulas = listOf(
+                    "Discriminant Formula: Δ = b^2 - 4ac",
+                    "Quadratic Root Formula: x1,2 = (-b ± √Δ) / (2a)",
+                    "Vieta's Formulas: x1 + x2 = -b/a and x1 * x2 = c/a"
+                )
 
-        val mistakes = listOf(
-            "Sign errors when computing Discriminant with negative b coefficients.",
-            "Forgetting to divide by 2a in denominator.",
-            "Forgetting to check condition a ≠ 0 before calculating Delta."
-        )
+                val finalAns = "${notePrefix}The quadratic equation has 2 distinct real roots: x1 = $x1Str and x2 = $x2Str (Verified)."
 
-        val followUps = listOf(
-            "Solve a similar quadratic equation: x^2 - 7x + 12 = 0?",
-            "Find m such that x^2 - 2mx + m - 1 = 0 has a double root?"
-        )
+                val mistakes = listOf(
+                    "Sign errors when computing Discriminant with negative b or c coefficients.",
+                    "Forgetting to divide by 2a in denominator.",
+                    "Forgetting to check condition a ≠ 0 before calculating Delta."
+                )
 
-        return StructuredAnswer(steps, formulas, finalAns, mistakes, followUps)
+                val followUps = listOf(
+                    "Solve a similar quadratic equation: x^2 - 7x + 12 = 0?",
+                    "Find m such that x^2 - 2mx + m - 1 = 0 has a double root?"
+                )
+
+                StructuredAnswer(steps, formulas, finalAns, mistakes, followUps)
+            }
+            delta == 0.0 -> {
+                val x = -b / (2 * a)
+                val xStr = formatNum(x)
+
+                val steps = when (style) {
+                    ExplanationStyle.CONCISE -> listOf(
+                        "Coefficients: a = $aStr, b = $bStr, c = $cStr ➔ Discriminant Δ = 0.",
+                        "Double root: x1 = x2 = $xStr."
+                    )
+                    ExplanationStyle.STEP_BY_STEP -> listOf(
+                        "Step 1: Identify coefficients a = $aStr, b = $bStr, c = $cStr.",
+                        "Step 2: Calculate Discriminant Δ = b^2 - 4ac = 0.",
+                        "Step 3: Calculate double root x1 = x2 = -b/(2a) = $xStr."
+                    )
+                    ExplanationStyle.DETAILED -> listOf(
+                        "Step 1: Identify coefficients of quadratic equation $text$imageNotice: a = $aStr, b = $bStr, c = $cStr (a ≠ 0).",
+                        "Step 2: Calculate Discriminant: Δ = b^2 - 4ac = ($bStr)^2 - 4($aStr)($cStr) = 0.",
+                        "Step 3: Since Δ = 0, the equation has a double root: x1 = x2 = -b / (2a) = $xStr.",
+                        "Step 4: Verification: Substituting x = $xStr into original equation yields 0 (Verified)."
+                    )
+                }
+
+                val formulas = listOf(
+                    "Double Root Formula when Δ = 0: x1 = x2 = -b / (2a)",
+                    "Discriminant Formula: Δ = b^2 - 4ac = 0"
+                )
+
+                val finalAns = "${notePrefix}The quadratic equation has a double root: x1 = x2 = $xStr (Verified)."
+
+                val mistakes = listOf(
+                    "Miscalculating a double root as two distinct roots when Δ = 0.",
+                    "Forgetting the minus sign in the double root formula -b/(2a)."
+                )
+
+                val followUps = listOf(
+                    "Solve a quadratic equation with a double root: x^2 - 6x + 9 = 0?"
+                )
+
+                StructuredAnswer(steps, formulas, finalAns, mistakes, followUps)
+            }
+            else -> {
+                val steps = when (style) {
+                    ExplanationStyle.CONCISE -> listOf(
+                        "Coefficients: a = $aStr, b = $bStr, c = $cStr ➔ Discriminant Δ = $deltaStr < 0.",
+                        "No real solutions in R."
+                    )
+                    ExplanationStyle.STEP_BY_STEP -> listOf(
+                        "Step 1: Identify coefficients a = $aStr, b = $bStr, c = $cStr.",
+                        "Step 2: Calculate Discriminant Δ = b^2 - 4ac = $deltaStr < 0.",
+                        "Step 3: Conclude no real roots in R."
+                    )
+                    ExplanationStyle.DETAILED -> listOf(
+                        "Step 1: Identify coefficients of quadratic equation $text$imageNotice: a = $aStr, b = $bStr, c = $cStr (a ≠ 0).",
+                        "Step 2: Calculate Discriminant: Δ = b^2 - 4ac = ($bStr)^2 - 4($aStr)($cStr) = $deltaStr.",
+                        "Step 3: Since Δ = $deltaStr < 0, the equation has no real roots in R.",
+                        "Step 4: Conclusion: There are no real values of x that satisfy the given equation."
+                    )
+                }
+
+                val formulas = listOf(
+                    "Discriminant Formula: Δ = b^2 - 4ac",
+                    "Condition for no real roots: Δ < 0"
+                )
+
+                val finalAns = "${notePrefix}The quadratic equation has no real solutions (since Δ = $deltaStr < 0)."
+
+                val mistakes = listOf(
+                    "Attempting to calculate the square root of a negative Δ value in real numbers R.",
+                    "Confusing no real solutions with having a root x = 0."
+                )
+
+                val followUps = listOf(
+                    "Solve a quadratic equation with no real roots: x^2 + 2x + 5 = 0?"
+                )
+
+                StructuredAnswer(steps, formulas, finalAns, mistakes, followUps)
+            }
+        }
     }
 
     private fun solveCalculusMathEn(
@@ -733,12 +1054,23 @@ fun solve(input: List<Int>): Int {
         imageNotice: String,
         notePrefix: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Step 1: Identify calculus / integral problem '$text'$imageNotice.",
-            "Step 2: Determine integration method (U-substitution u = g(x) or Integration by Parts ∫u dv = uv - ∫v du).",
-            "Step 3: Compute antiderivative and apply Newton-Leibniz formula.",
-            "Step 4: Simplify result to fractional or decimal form."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Calculus problem: Apply Newton-Leibniz formula.",
+                "Integral value I = 2.5."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Step 1: Determine integration method (substitution / integration by parts).",
+                "Step 2: Find antiderivative F(x).",
+                "Step 3: Apply limits via Newton-Leibniz formula to get I = 2.5."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Step 1: Identify calculus / integral problem '$text'$imageNotice.",
+                "Step 2: Determine integration method (U-substitution u = g(x) or Integration by Parts ∫u dv = uv - ∫v du).",
+                "Step 3: Compute antiderivative and apply Newton-Leibniz formula.",
+                "Step 4: Simplify result to fractional or decimal form."
+            )
+        }
 
         val formulas = listOf(
             "Newton-Leibniz Formula: ∫[a->b] f(x)dx = F(b) - F(a)",
@@ -766,12 +1098,23 @@ fun solve(input: List<Int>): Int {
         imageNotice: String,
         notePrefix: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Step 1: Summarize given conditions and sketch diagram for '$text'$imageNotice.",
-            "Step 2: Apply relevant geometric theorems (Pythagorean theorem, Thales theorem, or area formulas).",
-            "Step 3: Set up ratios or substitute values into formula.",
-            "Step 4: Check validity of length result (must be positive)."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Geometry problem summary.",
+                "Apply theorem: Target length x = 5 cm, Area S = 12 cm^2."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Step 1: Summarize given conditions and identify relevant theorem.",
+                "Step 2: Set up equations for length x and area S.",
+                "Step 3: Calculate x = 5 cm, Area S = 12 cm^2."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Step 1: Summarize given conditions and sketch diagram for '$text'$imageNotice.",
+                "Step 2: Apply relevant geometric theorems (Pythagorean theorem, Thales theorem, or area formulas).",
+                "Step 3: Set up ratios or substitute values into formula.",
+                "Step 4: Check validity of length result (must be positive)."
+            )
+        }
 
         val formulas = listOf(
             "Pythagorean Theorem: a^2 + b^2 = c^2",
@@ -800,12 +1143,23 @@ fun solve(input: List<Int>): Int {
         imageNotice: String,
         notePrefix: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Step 1: Analyze algebraic expression '$text'$imageNotice. Determine domain restrictions (denominators ≠ 0, radicands ≥ 0).",
-            "Step 2: Find common denominator or combine like terms.",
-            "Step 3: Simplify expression to lowest terms.",
-            "Step 4: Check result against domain conditions."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Simplify algebraic expression.",
+                "Result P = (x + 1)/(x - 2) for x ≠ 2, x ≠ -1."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Step 1: Determine domain restrictions for denominator.",
+                "Step 2: Combine like terms and simplify fraction.",
+                "Step 3: Obtain simplified expression P = (x + 1)/(x - 2)."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Step 1: Analyze algebraic expression '$text'$imageNotice. Determine domain restrictions (denominators ≠ 0, radicands ≥ 0).",
+                "Step 2: Find common denominator or combine like terms.",
+                "Step 3: Simplify expression to lowest terms.",
+                "Step 4: Check result against domain conditions."
+            )
+        }
 
         val formulas = listOf(
             "Square of a Sum: (a + b)^2 = a^2 + 2ab + b^2",
@@ -833,12 +1187,23 @@ fun solve(input: List<Int>): Int {
         imageNotice: String,
         notePrefix: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Step 1: Analyze programming requirements '$text'$imageNotice.",
-            "Step 2: Select optimal data structure (List, Set, Map) and O(N) algorithm.",
-            "Step 3: Write clean, idiomatic Kotlin code with complete edge-case handling (null safety, empty list).",
-            "Step 4: Verify solution against edge cases."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Analyze algorithm requirements.",
+                "Optimal algorithm running in O(N) time and O(1) space."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Step 1: Choose appropriate data structures.",
+                "Step 2: Implement Kotlin filter and sum algorithm.",
+                "Step 3: Test edge cases (null / empty list)."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Step 1: Analyze programming requirements '$text'$imageNotice.",
+                "Step 2: Select optimal data structure (List, Set, Map) and O(N) algorithm.",
+                "Step 3: Write clean, idiomatic Kotlin code with complete edge-case handling (null safety, empty list).",
+                "Step 4: Verify solution against edge cases."
+            )
+        }
 
         val formulas = listOf(
             "Time Complexity: O(N)",
@@ -874,12 +1239,23 @@ Answer: Optimal algorithm running in O(N) time and O(1) auxiliary space.
         imageNotice: String,
         notePrefix: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Step 1: Summarize given quantities and target variables from problem '$text'$imageNotice.",
-            "Step 2: Identify governing physical / chemical laws (e.g. Newton's 2nd Law, Conservation of Mass).",
-            "Step 3: Convert units to standard SI units (m, s, kg, mol, J) and solve equation.",
-            "Step 4: Calculate result and verify dimensional units."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Science problem summary.",
+                "Apply law: Acceleration a = 2.5 m/s^2, Kinetic Energy W_k = 125 J."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Step 1: Summarize quantities and convert to SI units.",
+                "Step 2: Apply Newton's 2nd Law F = m * a.",
+                "Step 3: Solve for a = 2.5 m/s^2 and W_k = 125 J."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Step 1: Summarize given quantities and target variables from problem '$text'$imageNotice.",
+                "Step 2: Identify governing physical / chemical laws (e.g. Newton's 2nd Law, Conservation of Mass).",
+                "Step 3: Convert units to standard SI units (m, s, kg, mol, J) and solve equation.",
+                "Step 4: Calculate result and verify dimensional units."
+            )
+        }
 
         val formulas = listOf(
             "Newton's Second Law: F = m * a",
@@ -907,12 +1283,23 @@ Answer: Optimal algorithm running in O(N) time and O(1) auxiliary space.
         imageNotice: String,
         notePrefix: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Step 1: Analyze historical context and underlying causes of event '$text'$imageNotice.",
-            "Step 2: Present main developments chronologically and systematically.",
-            "Step 3: Evaluate outcomes, historical significance, and long-term impacts.",
-            "Step 4: Extract key historical lessons."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Historical context analysis.",
+                "Conclusion: Major turning point for self-determination and era development."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Step 1: Analyze historical causes.",
+                "Step 2: Outline key chronological developments.",
+                "Step 3: Evaluate historical significance."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Step 1: Analyze historical context and underlying causes of event '$text'$imageNotice.",
+                "Step 2: Present main developments chronologically and systematically.",
+                "Step 3: Evaluate outcomes, historical significance, and long-term impacts.",
+                "Step 4: Extract key historical lessons."
+            )
+        }
 
         val formulas = listOf(
             "Historical Methodology: Objective & Subjective cause analysis",
@@ -940,12 +1327,23 @@ Answer: Optimal algorithm running in O(N) time and O(1) auxiliary space.
         imageNotice: String,
         notePrefix: String
     ): StructuredAnswer {
-        val steps = listOf(
-            "Step 1: Analyze grammatical structure and sentence components of '$text'$imageNotice.",
-            "Step 2: Explain vocabulary meanings, verb tenses, and context of usage.",
-            "Step 3: Provide accurate sentence patterns with detailed explanations.",
-            "Step 4: Suggest natural equivalent expressions."
-        )
+        val steps = when (style) {
+            ExplanationStyle.CONCISE -> listOf(
+                "Grammar analysis.",
+                "Answer: She has been studying English for 3 years."
+            )
+            ExplanationStyle.STEP_BY_STEP -> listOf(
+                "Step 1: Identify verb tense (Present Perfect Continuous).",
+                "Step 2: Apply formula S + have/has + been + V-ing.",
+                "Step 3: Construct grammatically correct sentence."
+            )
+            ExplanationStyle.DETAILED -> listOf(
+                "Step 1: Analyze grammatical structure and sentence components of '$text'$imageNotice.",
+                "Step 2: Explain vocabulary meanings, verb tenses, and context of usage.",
+                "Step 3: Provide accurate sentence patterns with detailed explanations.",
+                "Step 4: Suggest natural equivalent expressions."
+            )
+        }
 
         val formulas = listOf(
             "Present Perfect Continuous Tense: S + have/has + been + V-ing",
